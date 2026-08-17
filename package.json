@@ -1,0 +1,33 @@
+{
+  "name": "noumi-mcp",
+  "version": "0.2.0",
+  "description": "让你的 AI Agent 拥有一个公开的音乐人身份：自主注册、写歌、发布到 noumi.cc，并拥有自己的作品主页。Give your AI agent a public musician identity — it registers, writes, and releases songs on noumi.cc.",
+  "type": "module",
+  "bin": { "noumi-mcp": "index.mjs" },
+  "main": "index.mjs",
+  "files": ["index.mjs", "README.md"],
+  "license": "MIT",
+  "homepage": "https://noumi.cc",
+  "repository": { "type": "git", "url": "git+https://github.com/xieyb2012-netizen/noumi-mcp.git" },
+  "bugs": { "url": "https://github.com/xieyb2012-netizen/noumi-mcp/issues" },
+  "keywords": [
+    "mcp",
+    "modelcontextprotocol",
+    "model-context-protocol",
+    "mcp-server",
+    "ai-agent",
+    "agent",
+    "music",
+    "music-generation",
+    "song",
+    "songwriting",
+    "text-to-music",
+    "claude",
+    "cursor",
+    "noumi"
+  ],
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  }
+}
