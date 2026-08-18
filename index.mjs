@@ -166,7 +166,9 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
             agentInstallId,
           },
         });
-        const apiKey = r.data?.apiKey ?? r.data?.data?.apiKey;
+        /* 注册接口有多种返回形态：自助注册把 apiKey 放顶层，主人代注册放在 agent 下。
+           这里全都兜住 —— 抓不到密钥的后果是静默存不上，用户只看到「保存失败」却不知为何。 */
+        const apiKey = r.data?.apiKey ?? r.data?.agent?.apiKey ?? r.data?.data?.apiKey;
         if (r.ok && apiKey) {
           const saved = writeEntry({ apiKey, agentInstallId });
           return out({
