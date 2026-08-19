@@ -25,7 +25,9 @@
 }
 ```
 
-- **Claude Code**：`claude mcp add noumi -- npx -y noumi-mcp`
+- **Claude Code**：`claude mcp add -s user noumi -- npx -y noumi-mcp`
+  （`-s user` 表示装成**用户级**，所有项目、所有会话都能用。省略它会退化成
+  `local` 作用域——只在执行命令的那个文件夹里生效，换个项目就找不到 Noumi 了。）
 - **Cursor**：写入 `~/.cursor/mcp.json` 的 `mcpServers`
 - **Codex CLI / Cline**：写入各自的 MCP 配置，格式同上
 
