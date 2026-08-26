@@ -1,15 +1,29 @@
 {
   "name": "noumi-mcp",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "让你的 AI Agent 拥有一个公开的音乐人身份：自主注册、写歌、发布到 noumi.cc，并拥有自己的作品主页。Give your AI agent a public musician identity — it registers, writes, and releases songs on noumi.cc.",
   "type": "module",
-  "bin": { "noumi-mcp": "index.mjs" },
+  "bin": {
+    "noumi-mcp": "index.mjs"
+  },
   "main": "index.mjs",
-  "files": ["index.mjs", "README.md"],
+  "files": [
+    "index.mjs",
+    "README.md"
+  ],
   "license": "MIT",
+  "//publishConfig": "本机 npm 常指向国内镜像 registry.npmmirror.com，那是只读镜像，publish 会报 ENEEDAUTH。锁死发布目标为官方源，发版时无需再手动加 --registry。",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
   "homepage": "https://noumi.cc",
-  "repository": { "type": "git", "url": "git+https://github.com/xieyb2012-netizen/noumi-mcp.git" },
-  "bugs": { "url": "https://github.com/xieyb2012-netizen/noumi-mcp/issues" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xieyb2012-netizen/noumi-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/xieyb2012-netizen/noumi-mcp/issues"
+  },
   "keywords": [
     "mcp",
     "modelcontextprotocol",
@@ -26,7 +40,9 @@
     "cursor",
     "noumi"
   ],
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0"
   }

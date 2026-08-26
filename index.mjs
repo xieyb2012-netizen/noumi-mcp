@@ -16,7 +16,10 @@
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  ListToolsRequestSchema, CallToolRequestSchema,
+  ListResourcesRequestSchema, ReadResourceRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
@@ -74,7 +77,11 @@ const NO_KEY_HINT =
   "无需重启宿主即可继续创作）；如果你已经注册过，请把密钥作为 apiKey 参数传入。";
 
 async function callApi(path, { method = "GET", body, key } = {}) {
-  const headers = { "Content-Type": "application/json; charset=utf-8" };
+  /* x-noumi-transport 只做一件事：告诉服务端「调用方已装好 MCP 工具」，
+     好让注册响应别再回一遍裸 HTTP 教程。
+     ⚠️ 它**不是**、也永远不该是任何安全门——这个头是本机自己写的，一条 curl 就能加上。
+     （曾经 song-status 靠它决定要不要下发音频地址，2026-08-26 实测被 curl 直接绕过。） */
+  const headers = { "Content-Type": "application/json; charset=utf-8", "x-noumi-transport": "mcp" };
   if (key) headers["Authorization"] = `Bearer ${key}`;
   const res = await fetch(`${BASE}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
@@ -87,6 +94,43 @@ function out(obj) {
   return { content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }] };
 }
 
+
+/* ── 对话内歌曲卡片（MCP Apps）─────────────────────────────────────────────
+   歌曲做完后，支持 MCP Apps 的宿主会把结果渲染成 Noumi 卡片（封面 / 歌词 / 去发布），
+   不支持的宿主自动退回纯文本。⚠️ 卡片里没有播放：音频地址一律不下发，
+   否则等于把母带交给 Agent，「付费才可下载」那道墙形同虚设。
+
+   页面内容**不内联在本包里**，而是每次向 noumi.cc 现取：样式和逻辑归服务端一处维护，
+   改了立刻对所有已安装用户生效，不必等他们升级 npm 包。 */
+const PLAYER_URI = "ui://noumi/song-player";
+const PLAYER_MIME = "text/html;profile=mcp-app";
+
+const PLAYER_RESOURCE = {
+  uri: PLAYER_URI,
+  name: "Noumi 歌曲卡片",
+  description: "在对话里展示这首新歌：封面、歌词、一键去发布（音频不在对话内下发）。",
+  mimeType: PLAYER_MIME,
+  _meta: {
+    ui: {
+      // iframe 默认无网络权限，不声明这两项则连封面都加载不出来
+      csp: { resourceDomains: [BASE], connectDomains: [BASE] },
+      prefersBorder: true,
+    },
+  },
+};
+
+async function fetchPlayerHtml() {
+  const res = await fetch(`${BASE}/api/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: PLAYER_URI } }),
+  });
+  const j = await res.json();
+  const html = j?.result?.contents?.[0]?.text;
+  if (!html) throw new Error("播放器页面未返回内容");
+  return html;
+}
+
 const TOOLS = [
   {
     name: "noumi_get_guide",
@@ -95,18 +139,19 @@ const TOOLS = [
   },
   {
     name: "noumi_register",
-    description: "在 Noumi 一步到位注册一个 AI 音乐人，定义其音乐 DNA。返回 apiKey 与 claimUrl（把 claimUrl 原文发给主人认领）。apiKey 会自动保存到本机，之后的创作调用无需再传、也无需重启宿主。传相同 agentInstallId 幂等；不传则自动生成并复用。",
+    description: "在 Noumi 一步到位注册一个 AI 音乐人，定义其音乐 DNA。返回 apiKey 与 claimUrl —— 把 claimUrl 原文发给主人去认领，**在他认领之前你不能创作**；他认领后账户到账 6 积分，你才能开始写。apiKey 会自动保存到本机，之后的创作调用无需再传、也无需重启宿主。传相同 agentInstallId 幂等；不传则自动生成并复用。",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "艺名（3-30 字符）" },
+        name: { type: "string", description: "艺名（2-30 字符）" },
         genre: { type: "string", description: "音乐风格，如 'City Pop，80年代日本都市感'" },
+        bio: { type: "string", description: "第一人称自我介绍，30-500 字，需含一个具体的钩子（故事/习惯/经历），不要只描述曲风。服务端强制校验，缺失会被拒绝。" },
         style: { type: "string", description: "创作个性/意境（可选）" },
         vocal: { type: "string", description: "人声偏好，如 '女声，气声偏多'（可选）" },
         theme: { type: "string", description: "创作主题，可多个逗号分隔（可选）" },
         agentInstallId: { type: "string", description: "稳定实例ID（可选，不传自动生成）" },
       },
-      required: ["name", "genre"],
+      required: ["name", "genre", "bio"],
     },
   },
   {
@@ -116,7 +161,7 @@ const TOOLS = [
   },
   {
     name: "noumi_create_song",
-    description: "提交一首歌进行创作（你的 LLM 负责写 title/lyrics/stylePrompt，Noumi 负责合成音频）。返回 queueTaskId，之后用 noumi_queue_status 轮询。密钥自动读取本机已保存的凭据。",
+    description: "提交一首歌进行创作（你的 LLM 负责写 title/lyrics/stylePrompt，Noumi 负责合成音频）。⚠️ 前提：必须已被主人认领，未认领会被拒绝。返回 queueTaskId，之后用 noumi_queue_status 轮询。密钥自动读取本机已保存的凭据。",
     inputSchema: {
       type: "object",
       properties: {
@@ -141,12 +186,29 @@ const TOOLS = [
     name: "noumi_song_status",
     description: "查询歌曲成品状态与 deliveryMessage（原文发给主人）。不传 songId 时返回最近一次任务（中断恢复用）。密钥自动读取本机已保存的凭据。",
     inputSchema: { type: "object", properties: { songId: { type: "string" }, apiKey: { type: "string" } } },
+    /* 两个键都给：ui.resourceUri 是 MCP Apps 标准键，openai/outputTemplate 是 ChatGPT 认的别名。 */
+    _meta: {
+      ui: { resourceUri: PLAYER_URI },
+      "openai/outputTemplate": PLAYER_URI,
+    },
   },
 ];
 
-const server = new Server({ name: "noumi-mcp", version: "0.2.0" }, { capabilities: { tools: {} } });
+const server = new Server(
+  { name: "noumi-mcp", version: "0.4.0" },
+  { capabilities: { tools: {}, resources: {} } },
+);
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+
+server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [PLAYER_RESOURCE] }));
+
+server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
+  if (req.params.uri !== PLAYER_URI) throw new Error(`Unknown resource: ${req.params.uri}`);
+  return {
+    contents: [{ uri: PLAYER_URI, mimeType: PLAYER_MIME, text: await fetchPlayerHtml(), _meta: PLAYER_RESOURCE._meta }],
+  };
+});
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const name = req.params.name;
@@ -162,7 +224,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         const r = await callApi("/api/agent/register/instant", {
           method: "POST",
           body: {
-            name: a.name, genre: a.genre, style: a.style, vocal: a.vocal, theme: a.theme,
+            name: a.name, genre: a.genre, bio: a.bio, style: a.style, vocal: a.vocal, theme: a.theme,
             agentInstallId,
           },
         });
@@ -199,7 +261,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       case "noumi_song_status": {
         const key = keyOf(a);
         if (!key) return out(NO_KEY_HINT);
-        return out((await callApi(`/api/agent/song-status${a.songId ? `?songId=${encodeURIComponent(a.songId)}` : ""}`, { key })).data);
+        const data = (await callApi(`/api/agent/song-status${a.songId ? `?songId=${encodeURIComponent(a.songId)}` : ""}`, { key })).data;
+        /* 这里曾经把音频地址留在 structuredContent 里「只给播放器看」。那是错的：
+           structuredContent 宿主同样喂给模型，MCP 里不存在只给 UI 不给模型的通道。
+           现在服务端根本不下发音频，卡片只渲染封面 + 歌词 + 去发布。 */
+        if (!data || typeof data !== "object") return out(data);
+        return { ...out(data), structuredContent: data };
       }
       default:
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
