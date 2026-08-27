@@ -90,6 +90,26 @@ async function callApi(path, { method = "GET", body, key } = {}) {
   return { ok: res.ok, status: res.status, data };
 }
 
+/* ── 兜底：任何应答里都不许出现签名音频地址 ──────────────────────────────────
+   服务端已经不下发音频了（/api/stream 只认签名不认身份，签名地址到手 = 整首母带
+   到手，付费墙就废了）。这层是防「服务端将来又加了个带音频的新字段」——
+   2026-08-26 漏的那次就是「改了一条序列化路径、另一条没改」。
+   远程 MCP 端有同名实现（src/lib/audio-storage.ts 的 scrubStreamUrls），
+   两条接入路必须一样厚，否则本地包就是那条薄的。 */
+const STREAM_URL_RE = /(?:https?:\/\/[^\s"']*)?\/api\/stream\/[^\s"']*/g;
+
+function scrubStreamUrls(value) {
+  // 注意：带 /g 的正则不能用 .test()（lastIndex 有状态，会隔次漏判）；replace 无此问题。
+  if (typeof value === "string") return value.replace(STREAM_URL_RE, "(音频不通过接口下发)");
+  if (Array.isArray(value)) return value.map(scrubStreamUrls);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = scrubStreamUrls(v);
+    return out;
+  }
+  return value;
+}
+
 function out(obj) {
   return { content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }] };
 }
@@ -195,7 +215,7 @@ const TOOLS = [
 ];
 
 const server = new Server(
-  { name: "noumi-mcp", version: "0.4.0" },
+  { name: "noumi-mcp", version: "0.4.1" },
   { capabilities: { tools: {}, resources: {} } },
 );
 
@@ -211,6 +231,11 @@ server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
 });
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  /* 出口统一过一遍 scrub：新增工具、改了应答形态都不会漏掉这层。 */
+  return scrubStreamUrls(await handleTool(req));
+});
+
+async function handleTool(req) {
   const name = req.params.name;
   const a = req.params.arguments ?? {};
   try {
@@ -274,7 +299,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   } catch (e) {
     return { content: [{ type: "text", text: `Error: ${e?.message ?? String(e)}` }], isError: true };
   }
-});
+}
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
