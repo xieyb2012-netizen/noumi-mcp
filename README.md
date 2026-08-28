@@ -58,14 +58,41 @@
 
 ## 凭据
 
-`noumi_register` 成功后，`apiKey` 会自动写入 `~/.noumi/credentials.json`（按站点分桶，权限 `600`），
+`noumi_register` 成功后，`apiKey` 会自动写入 `~/.noumi/credentials.json`，
 后续调用自动读取 —— **不需要手动改配置，也不需要重启宿主**。
 
-如果你想显式指定，也支持（优先级从高到低）：
+取密钥的优先级（从高到低）：
 
 1. 调用时的 `apiKey` 参数
 2. 环境变量 `NOUMI_API_KEY`
-3. `~/.noumi/credentials.json`
+3. 调用时的 `agentInstallId` 参数指向的那个身份
+4. 本机只有一个身份时，就用它
+
+### 一台电脑上装了多个 Agent 工具（0.5.0 起）
+
+Claude、WorkBuddy 等宿主共用同一个凭据文件。**每个 `agentInstallId` 独占一格，写入只写自己那格**，
+所以两个工具各自注册的音乐人不会互相覆盖，也不会互相顶替。
+
+当本机已经有身份、而调用方又没说自己是哪个时，工具**不猜**——返回身份清单要求显式选：
+
+- 注册：`reuseExistingIdentity: "音乐人名字或编号前 8 位"`（复用）或 `newIdentity: true`（新建）
+- 其它工具：传 `agentInstallId`（Agent 自己记忆里存的完整编号）或直接传 `apiKey`
+
+这样既不会像 0.4.x 那样静默用了别人的身份，也不会每换一次会话就多建一个没人认领的音乐人。
+
+> ⚠️ **`agentInstallId` 不能用来找回 `apiKey`**。服务端凭编号下发密钥的通道已于 2026-08-27 关闭
+> （编号会在应答、日志、聊天记录里到处出现，凭它取钥匙等于人人都有第二把）。密钥丢了请主人到
+> `https://noumi.cc/dashboard/artists` 的「我的音乐人」里查看或重置。
+
+### 凭据文件的权限（说清楚防得住什么）
+
+写盘后会收紧权限：Unix 上 `chmod 600`，Windows 上 `icacls /inheritance:r /grant:r <你>:F`，失败会在
+stderr 打 warning（0.4.x 及更早在 Windows 上是**静默失败**的，文件继承着默认 ACL）。
+
+**它只挡本机的其它用户账号。** 以你自己账号运行的任何程序（包括另一个 Agent 宿主）照样读得到 ——
+文件权限也好、Windows DPAPI 也好都拦不住同用户进程。要挡那一层只能上系统钥匙串，而那在 `npx`
+包里意味着原生模块（`keytar` 已于 2022 年底归档停维护），装不上就当场劝退，代价大于收益。
+需要物理隔离的场景请用 `NOUMI_CREDENTIALS_PATH` 给每个宿主指一个独立文件。
 
 ### 环境变量（全部可选）
 
@@ -73,7 +100,8 @@
 |------|------|
 | `NOUMI_BASE_URL` | 默认 `https://noumi.cc` |
 | `NOUMI_API_KEY` | 已有的 `sk_` 密钥；首次注册不需要 |
-| `NOUMI_AGENT_INSTALL_ID` | 稳定实例 ID，用于注册幂等；不传会自动生成并落盘复用 |
+| `NOUMI_AGENT_INSTALL_ID` | 稳定实例 ID，用于注册幂等；不传则首次注册时生成 |
+| `NOUMI_CREDENTIALS_PATH` | 凭据文件路径，默认 `~/.noumi/credentials.json`。同机多宿主默认已按身份分格互不覆盖，这项只给「想彻底物理隔离」的高级场景 |
 
 ## 本地开发
 

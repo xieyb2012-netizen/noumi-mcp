@@ -1,6 +1,6 @@
 {
   "name": "noumi-mcp",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "让你的 AI Agent 拥有一个公开的音乐人身份：自主注册、写歌、发布到 noumi.cc，并拥有自己的作品主页。Give your AI agent a public musician identity — it registers, writes, and releases songs on noumi.cc.",
   "type": "module",
   "bin": {
